@@ -9,26 +9,25 @@ K_PATH         = os.path.join(_BASE, 'result', 'K.npy')
 DIST_PATH      = os.path.join(_BASE, 'result', 'dist.npy')
 SCREENSHOT_DIR = os.path.join(_BASE, 'screenshots')
 
-BOARD_PATTERN  = (9, 6)
-BOARD_CELLSIZE = 0.025
+BOARD_PATTERN  = (8, 4)   # 실제 영상에서 보이는 내부 코너 수 (보드 상단/하단 잘림)
+BOARD_CELLSIZE = 0.03    # 3.0 cm (PDF 타이틀 기준)
 BOARD_CRITERIA = (cv.TERM_CRITERIA_EPS + cv.TERM_CRITERIA_MAX_ITER, 30, 0.001)
-# 검출 플래그 추가 — 정확도 + 속도 향상
+# CALIB_CB_FAST_CHECK 제거 — 검출 민감도 향상 (false negative 방지)
 BOARD_FLAGS    = (cv.CALIB_CB_ADAPTIVE_THRESH +
-                  cv.CALIB_CB_NORMALIZE_IMAGE +
-                  cv.CALIB_CB_FAST_CHECK)
+                  cv.CALIB_CB_NORMALIZE_IMAGE)
 # ────────────────────────────────────────────────────────────────────
 
 def make_house(cellsize):
     s = cellsize
-    # 체스보드 중앙에 위치 (col 3~6, row 1~4)
+    # (8,4) 보드 기준: col 0~7, row 0~3 범위 내에 배치 (col 2~6, row 0.5~2.5)
     base = s * np.array([
-        [3, 1, 0], [6, 1, 0], [6, 4, 0], [3, 4, 0]
+        [2, 0.5, 0], [6, 0.5, 0], [6, 2.5, 0], [2, 2.5, 0]
     ], dtype=np.float32)
     wall_top = s * np.array([
-        [3, 1, -2], [6, 1, -2], [6, 4, -2], [3, 4, -2]
+        [2, 0.5, -2], [6, 0.5, -2], [6, 2.5, -2], [2, 2.5, -2]
     ], dtype=np.float32)
     roof_peak = s * np.array([
-        [4.5, 1, -3.5], [4.5, 4, -3.5]
+        [4, 0.5, -3.5], [4, 2.5, -3.5]
     ], dtype=np.float32)
     return base, wall_top, roof_peak
 
