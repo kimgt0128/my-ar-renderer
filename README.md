@@ -4,7 +4,9 @@
 
 ## 데모
 
-![AR Renderer Demo](ar_render_result/output.gif)
+| 입력 영상 | AR 결과 |
+|:---------:|:-------:|
+| ![Input](ar_render_result/input.gif) | ![Output](ar_render_result/output.gif) |
 
 ## 동작 원리
 
