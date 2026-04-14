@@ -7,57 +7,56 @@ import glob
 _BASE          = os.path.dirname(os.path.abspath(__file__))
 K_PATH         = os.path.join(_BASE, 'result', 'K.npy')
 DIST_PATH      = os.path.join(_BASE, 'result', 'dist.npy')
+CAT_PATH       = os.path.join(_BASE, 'images', 'cat_img.png')
 SCREENSHOT_DIR = os.path.join(_BASE, 'screenshots')
 
 BOARD_PATTERN  = (8, 4)   # 실제 영상에서 보이는 내부 코너 수 (보드 상단/하단 잘림)
-BOARD_CELLSIZE = 0.03    # 3.0 cm (PDF 타이틀 기준)
+BOARD_CELLSIZE = 0.03     # 3.0 cm (PDF 타이틀 기준)
 BOARD_CRITERIA = (cv.TERM_CRITERIA_EPS + cv.TERM_CRITERIA_MAX_ITER, 30, 0.001)
-# CALIB_CB_FAST_CHECK 제거 — 검출 민감도 향상 (false negative 방지)
 BOARD_FLAGS    = (cv.CALIB_CB_ADAPTIVE_THRESH +
                   cv.CALIB_CB_NORMALIZE_IMAGE)
 # ────────────────────────────────────────────────────────────────────
 
-def make_house(cellsize):
+# 보드 위 고양이가 차지할 직사각형 꼭짓점 (3D, 보드 좌표계)
+# col 1~7, row 0~3 — 보드 중앙을 거의 채우는 영역
+def make_cat_rect(cellsize):
     s = cellsize
-    # (8,4) 보드 기준: col 0~7, row 0~3 범위 내에 배치 (col 2~6, row 0.5~2.5)
-    base = s * np.array([
-        [2, 0.5, 0], [6, 0.5, 0], [6, 2.5, 0], [2, 2.5, 0]
+    return np.array([
+        [1*s, 0*s, 0],  # top-left
+        [7*s, 0*s, 0],  # top-right
+        [7*s, 3*s, 0],  # bottom-right
+        [1*s, 3*s, 0],  # bottom-left
     ], dtype=np.float32)
-    wall_top = s * np.array([
-        [2, 0.5, -2], [6, 0.5, -2], [6, 2.5, -2], [2, 2.5, -2]
+
+
+def overlay_cat(img, cat_bgra, cat_rect, rvec, tvec, K, dist):
+    H_cat, W_cat = cat_bgra.shape[:2]
+
+    # 3D 직사각형 → 화면 2D 좌표로 투영
+    img_pts, _ = cv.projectPoints(cat_rect, rvec, tvec, K, dist)
+    dst_pts = img_pts.reshape(-1, 2).astype(np.float32)
+
+    # PNG 소스 4 꼭짓점 (TL, TR, BR, BL)
+    src_pts = np.array([
+        [0,         0        ],
+        [W_cat - 1, 0        ],
+        [W_cat - 1, H_cat - 1],
+        [0,         H_cat - 1],
     ], dtype=np.float32)
-    roof_peak = s * np.array([
-        [4, 0.5, -3.5], [4, 2.5, -3.5]
-    ], dtype=np.float32)
-    return base, wall_top, roof_peak
 
+    # 원근 변환 → 보드 영역에 맞게 워프
+    h, w = img.shape[:2]
+    M = cv.getPerspectiveTransform(src_pts, dst_pts)
+    warped = cv.warpPerspective(cat_bgra, M, (w, h))
 
-def draw_house(img, base, wall_top, roof_peak, rvec, tvec, K, dist):
-    def proj(pts):
-        p, _ = cv.projectPoints(pts, rvec, tvec, K, dist)
-        return np.int32(p).reshape(-1, 2)
+    # alpha 블렌딩
+    alpha = warped[:, :, 3:4].astype(np.float32) / 255.0
+    cat_bgr = warped[:, :, :3].astype(np.float32)
 
-    b  = proj(base)
-    wt = proj(wall_top)
-    rp = proj(roof_peak)
-
-    # 바닥 (파란색)
-    cv.polylines(img, [b],  True, (255, 100, 0), 2)
-    # 벽 기둥 4개 (초록)
-    for i in range(4):
-        cv.line(img, tuple(b[i]), tuple(wt[i]), (0, 200, 0), 2)
-    # 벽 상단 (초록)
-    cv.polylines(img, [wt], True, (0, 200, 0), 2)
-    # 지붕 앞/뒤 삼각형 (빨강)
-    cv.polylines(img, [np.array([wt[0], wt[1], rp[0]])], True, (0, 0, 255), 2)
-    cv.polylines(img, [np.array([wt[3], wt[2], rp[1]])], True, (0, 0, 255), 2)
-    # 용마루 (노랑)
-    cv.line(img, tuple(rp[0]), tuple(rp[1]), (0, 220, 220), 2)
-    # 지붕 경사면
-    cv.line(img, tuple(wt[0]), tuple(rp[1]), (0, 0, 255), 2)
-    cv.line(img, tuple(wt[1]), tuple(rp[1]), (0, 0, 255), 2)
-    cv.line(img, tuple(wt[2]), tuple(rp[0]), (0, 0, 255), 2)
-    cv.line(img, tuple(wt[3]), tuple(rp[0]), (0, 0, 255), 2)
+    img[:] = np.clip(
+        img.astype(np.float32) * (1.0 - alpha) + cat_bgr * alpha,
+        0, 255
+    ).astype(np.uint8)
 
 
 def main():
@@ -65,12 +64,17 @@ def main():
     dist = np.load(DIST_PATH)
     print(f'[K 로드] fx={K[0,0]:.1f}, fy={K[1,1]:.1f}')
 
+    cat_bgra = cv.imread(CAT_PATH, cv.IMREAD_UNCHANGED)
+    assert cat_bgra is not None, f'고양이 이미지를 열 수 없습니다: {CAT_PATH}'
+    assert cat_bgra.shape[2] == 4, 'PNG에 alpha 채널이 없습니다.'
+    print(f'[고양이] {cat_bgra.shape[1]}x{cat_bgra.shape[0]} (BGRA)')
+
     obj_points = BOARD_CELLSIZE * np.array(
         [[c, r, 0] for r in range(BOARD_PATTERN[1])
                    for c in range(BOARD_PATTERN[0])],
         dtype=np.float32
     )
-    base, wall_top, roof_peak = make_house(BOARD_CELLSIZE)
+    cat_rect = make_cat_rect(BOARD_CELLSIZE)
 
     # ── 동영상 자동 탐색 ──────────────────────────────────────────
     video_files = glob.glob(os.path.join(_BASE, 'videos', '*.mp4'))
@@ -91,7 +95,6 @@ def main():
     while True:
         ret, img = cap.read()
 
-        # ── 동영상 끝나면 자동 반복 ──────────────────────────────
         if not ret:
             cap.set(cv.CAP_PROP_POS_FRAMES, 0)
             n_frame = 0
@@ -109,10 +112,7 @@ def main():
         )
 
         if complete:
-            # 좌표 원본 크기로 복원
             img_pts = img_pts * 2.0
-
-            # 서브픽셀 정제 (원본 이미지 기준)
             gray = cv.cvtColor(img, cv.COLOR_BGR2GRAY)
             img_pts = cv.cornerSubPix(
                 gray, img_pts, (11, 11), (-1, -1), BOARD_CRITERIA
@@ -122,7 +122,7 @@ def main():
 
             if ret_pnp:
                 n_found += 1
-                draw_house(img, base, wall_top, roof_peak, rvec, tvec, K, dist)
+                overlay_cat(img, cat_bgra, cat_rect, rvec, tvec, K, dist)
 
                 R, _ = cv.Rodrigues(rvec)
                 p = (-R.T @ tvec).flatten()
@@ -134,7 +134,6 @@ def main():
             cv.putText(img, f'NOT FOUND  [{n_frame}/{total}]',
                        (10, 50), cv.FONT_HERSHEY_DUPLEX, 0.6, (0, 0, 255))
 
-        # ── 프레임 번호 표시 ──────────────────────────────────────
         cv.putText(img, f'frame {n_frame}/{total}',
                    (10, h - 15), cv.FONT_HERSHEY_DUPLEX, 0.5, (180, 180, 180))
 
@@ -147,7 +146,6 @@ def main():
             cv.imwrite(fname, img)
             print(f'  저장 → {fname}')
         elif key == ord('r'):
-            # 처음으로 돌아가기
             cap.set(cv.CAP_PROP_POS_FRAMES, 0)
             n_frame = 0
             print('  처음으로 돌아갑니다.')
@@ -156,7 +154,7 @@ def main():
 
     cap.release()
     cv.destroyAllWindows()
-    print(f'\n총 {n_frame}프레임 중 {n_found}프레임에서 집 렌더링 성공')
+    print(f'\n총 {n_frame}프레임 중 {n_found}프레임에서 고양이 렌더링 성공')
 
 
 if __name__ == '__main__':
