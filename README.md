@@ -4,9 +4,22 @@
 
 ## 데모
 
-| 입력 영상 | AR 결과 |
-|:---------:|:-------:|
-| ![Input](ar_render_result/input.gif) | ![Output](ar_render_result/output.gif) |
+> 체스보드 위에 고양이 이미지가 카메라 움직임을 따라 원근감 있게 합성됩니다.
+
+<table>
+  <tr>
+    <th align="center">Before</th>
+    <th align="center">After</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="ar_render_result/input.gif" width="420"/></td>
+    <td align="center"><img src="ar_render_result/output.gif" width="420"/></td>
+  </tr>
+  <tr>
+    <td align="center">원본 입력 영상</td>
+    <td align="center">AR 합성 결과</td>
+  </tr>
+</table>
 
 ## 동작 원리
 
