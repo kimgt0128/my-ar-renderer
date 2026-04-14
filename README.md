@@ -80,6 +80,13 @@ opencv-python
 numpy
 ```
 
+## 카메라 캘리브레이션
+
+`result/K.npy`, `result/dist.npy` 는 별도의 카메라 캘리브레이션 작업을 통해 사전에 구한 값입니다.
+캘리브레이션 과정은 아래 저장소에서 확인할 수 있습니다.
+
+> [kimgt0128's repositories](https://github.com/kimgt0128?tab=repositories)
+
 ## 실행 방법
 
 ```bash
